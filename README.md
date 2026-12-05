@@ -31,7 +31,7 @@ Log in with a Jagex account: [Using Jagex Accounts](https://github.com/runelite/
 
 ## API
 
-`POST https://osrstools.net/api/runelite/snapshot`
+`POST https://www.osrstools.net/api/runelite/snapshot`
 
 - `Content-Type: application/json; charset=utf-8`
 - `User-Agent: OSRSTools-RuneLite/1.0.0`

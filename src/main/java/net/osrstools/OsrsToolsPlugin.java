@@ -44,7 +44,8 @@ public class OsrsToolsPlugin extends Plugin
 	public static final String PLUGIN_VERSION = "1.0.0";
 
 	public static final String SITE_ORIGIN = "https://www.osrstools.net";
-	public static final String API_ORIGIN = "https://osrstools.net";
+	/** Same host as the browser (www). Apex {@code osrstools.net} 307s and breaks OkHttp POSTs. */
+	public static final String API_ORIGIN = SITE_ORIGIN;
 
 	public static final String SITE_HOME = SITE_ORIGIN + "/";
 	public static final String QUESTS_URL = SITE_ORIGIN + "/tools/quest-requirements";

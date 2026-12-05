@@ -19,10 +19,6 @@ import okhttp3.ResponseBody;
 @Slf4j
 public class SnapshotSender
 {
-	/**
-	 * Must match the site origin the browser opens (www). Apex {@code osrstools.net}
-	 * 307s to www and OkHttp will not reliably replay POSTs across that redirect.
-	 */
 	public static final String SNAPSHOT_URL = OsrsToolsPlugin.API_ORIGIN + "/api/runelite/snapshot";
 	public static final String USER_AGENT = "OSRSTools-RuneLite/" + OsrsToolsPlugin.PLUGIN_VERSION;
 	public static final long COOLDOWN_MS = TimeUnit.SECONDS.toMillis(5);
