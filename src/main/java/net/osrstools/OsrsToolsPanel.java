@@ -4,7 +4,6 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.event.MouseAdapter;
@@ -44,6 +43,7 @@ class OsrsToolsPanel extends PluginPanel
 	private final JLabel typeLabel = plainLabel("—", false);
 	private final JLabel locationLabel = plainLabel("—", false);
 	private final JLabel statusLabel = plainLabel("", false);
+	private JPanel enableSendWrap;
 
 	OsrsToolsPanel(OsrsToolsPlugin plugin)
 	{
@@ -64,11 +64,21 @@ class OsrsToolsPanel extends PluginPanel
 		content.add(gap(10));
 		content.add(sectionTitle("Send"));
 		content.add(gap(4));
+		enableSendWrap = actionButton("site", "Enable send to site", null,
+			() -> plugin.promptEnableSendToSite(this), false, false);
+		content.add(enableSendWrap);
+		content.add(gap(4));
 		content.add(actionButton("quest", "Send quests", null,
 			plugin::sendCompletedQuests, true, true));
 		content.add(gap(4));
 		content.add(actionButton("clog", "Send collection log", null,
 			plugin::sendCollectionLog, true, true));
+		content.add(gap(4));
+		content.add(actionButton("diary", "Send diaries", null,
+			plugin::sendDiaries, true, true));
+		content.add(gap(4));
+		content.add(actionButton("ge", "Send GE offers", null,
+			plugin::sendGe, true, true));
 		content.add(gap(4));
 		content.add(actionButton("gear", "Send gear to DPS", null,
 			plugin::openGearDpsWithWorn, false, true));
@@ -105,7 +115,7 @@ class OsrsToolsPanel extends PluginPanel
 			String resolved = status == null ? "" : status;
 			if (resolved.isEmpty() && !sendEnabled)
 			{
-				resolved = "Enable “Send snapshots to osrstools.net” in plugin settings.";
+				resolved = "Sending is off. Click “Enable send to site” above (same warning as settings).";
 			}
 			else if (resolved.isEmpty() && !loggedIn)
 			{
@@ -113,9 +123,16 @@ class OsrsToolsPanel extends PluginPanel
 			}
 			statusLabel.setText("<html><div style='width:180px'>" + escape(resolved) + "</div></html>");
 
+			if (enableSendWrap != null)
+			{
+				enableSendWrap.setVisible(!sendEnabled);
+				enableSendWrap.getParent().revalidate();
+				enableSendWrap.getParent().repaint();
+			}
+
 			for (JButton button : sendButtons)
 			{
-				button.setEnabled(loggedIn && !sending);
+				button.setEnabled(sendEnabled && loggedIn && !sending);
 			}
 			for (JButton button : loginButtons)
 			{
@@ -160,7 +177,7 @@ class OsrsToolsPanel extends PluginPanel
 		title.setForeground(Color.WHITE);
 		title.setFont(FontManager.getRunescapeBoldFont().deriveFont(Font.BOLD, 18f));
 
-		JLabel subtitle = new JLabel("Quests · clog · gear");
+		JLabel subtitle = new JLabel("Quests · clog · GE · gear");
 		subtitle.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		subtitle.setFont(FontManager.getRunescapeSmallFont());
 
@@ -194,10 +211,11 @@ class OsrsToolsPanel extends PluginPanel
 		JPanel grid = new JPanel(new GridLayout(0, 1, 0, 4));
 		grid.setOpaque(false);
 		grid.setAlignmentX(LEFT_ALIGNMENT);
+		grid.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
 		grid.add(statRow("stat_combat", "Combat", combatLabel));
-		grid.add(statRow("stat_qp", "Quest points", qpLabel));
-		grid.add(statRow("stat_total", "Total level", totalLabel));
-		grid.add(statRow("stat_account", "Account", typeLabel));
+		grid.add(statRow("stat_qp", "QP", qpLabel));
+		grid.add(statRow("stat_total", "Total", totalLabel));
+		grid.add(statRow("stat_account", "Type", typeLabel));
 		grid.add(statRow("stat_tile", "Tile", locationLabel));
 		panel.add(grid);
 		return panel;
@@ -213,8 +231,11 @@ class OsrsToolsPanel extends PluginPanel
 		panel.add(actionButton("clog", "Collection log", null,
 			() -> plugin.openTool(OsrsToolsPlugin.COLLECTION_LOG_URL), false, false));
 		panel.add(gap(4));
+		panel.add(actionButton("ge", "GE tracker", null,
+			() -> plugin.openTool(OsrsToolsPlugin.GE_TRACKER_URL), false, false));
+		panel.add(gap(4));
 		panel.add(actionButton("diary", "Diary tracker", null,
-			() -> plugin.openTool(OsrsToolsPlugin.DIARIES_URL), false, false));
+			plugin::openDiaryTracker, false, true));
 		panel.add(gap(4));
 		panel.add(actionButton("player", "Player lookup", null, plugin::openPlayerLookup, false, true));
 		panel.add(gap(4));
@@ -245,7 +266,6 @@ class OsrsToolsPanel extends PluginPanel
 	{
 		JButton button = new JButton();
 		button.setLayout(new BorderLayout(8, 0));
-		button.setIcon(PanelIcons.get(icon));
 		button.setHorizontalAlignment(SwingConstants.LEFT);
 		button.setFocusPainted(false);
 		button.setBorderPainted(false);
@@ -255,6 +275,9 @@ class OsrsToolsPanel extends PluginPanel
 		button.setAlignmentX(LEFT_ALIGNMENT);
 		button.setMaximumSize(new Dimension(Integer.MAX_VALUE, subtitle == null ? 36 : 44));
 		button.setPreferredSize(new Dimension(10, subtitle == null ? 36 : 44));
+
+		JLabel iconLabel = new JLabel(PanelIcons.get(icon));
+		iconLabel.setVerticalAlignment(SwingConstants.CENTER);
 
 		JPanel text = new JPanel();
 		text.setOpaque(false);
@@ -274,6 +297,7 @@ class OsrsToolsPanel extends PluginPanel
 			text.add(sub);
 		}
 
+		button.add(iconLabel, BorderLayout.WEST);
 		button.add(text, BorderLayout.CENTER);
 		button.addActionListener(e -> action.run());
 		button.addMouseListener(new MouseAdapter()
@@ -313,20 +337,24 @@ class OsrsToolsPanel extends PluginPanel
 
 	private static JPanel statRow(String icon, String label, JLabel value)
 	{
-		JPanel row = new JPanel(new BorderLayout(8, 0));
+		// Value goes in CENTER (right-aligned) so BorderLayout can shrink it inside the
+		// narrow PluginPanel — EAST keeps its preferred width and gets clipped.
+		JPanel row = new JPanel(new BorderLayout(6, 0));
 		row.setOpaque(false);
+		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
 
-		JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+		JPanel left = new JPanel(new BorderLayout(6, 0));
 		left.setOpaque(false);
 		JLabel iconLabel = new JLabel(PanelIcons.get(icon));
 		JLabel name = plainLabel(label, false);
 		name.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		left.add(iconLabel);
-		left.add(name);
+		left.add(iconLabel, BorderLayout.WEST);
+		left.add(name, BorderLayout.CENTER);
 
 		value.setHorizontalAlignment(SwingConstants.RIGHT);
+		value.setMinimumSize(new Dimension(0, 0));
 		row.add(left, BorderLayout.WEST);
-		row.add(value, BorderLayout.EAST);
+		row.add(value, BorderLayout.CENTER);
 		return row;
 	}
 
@@ -379,7 +407,7 @@ class OsrsToolsPanel extends PluginPanel
 		{
 			return "—";
 		}
-		return location.getX() + ", " + location.getY() + " (p" + location.getPlane() + ")";
+		return location.getX() + "," + location.getY() + " p" + location.getPlane();
 	}
 
 	private static String pretty(String value)
@@ -388,7 +416,25 @@ class OsrsToolsPanel extends PluginPanel
 		{
 			return "—";
 		}
-		return value.charAt(0) + value.substring(1).toLowerCase().replace('_', ' ');
+		switch (value)
+		{
+			case "NORMAL":
+				return "Main";
+			case "IRONMAN":
+				return "Iron";
+			case "HARDCORE_IRONMAN":
+				return "HCIM";
+			case "ULTIMATE_IRONMAN":
+				return "UIM";
+			case "GROUP_IRONMAN":
+				return "GIM";
+			case "HARDCORE_GROUP_IRONMAN":
+				return "HCGIM";
+			case "UNRANKED_GROUP_IRONMAN":
+				return "UGIM";
+			default:
+				return value.charAt(0) + value.substring(1).toLowerCase().replace('_', ' ');
+		}
 	}
 
 	private static String escape(String value)

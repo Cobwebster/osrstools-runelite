@@ -10,6 +10,10 @@ import net.runelite.client.config.Keybind;
 public interface OsrsToolsConfig extends Config
 {
 	String GROUP = "osrstools";
+	String SEND_TO_SITE_KEY = "sendToSite";
+	/** Must match {@code warning} on {@link #sendToSite()} — shown by settings and the panel Enable button. */
+	String SEND_TO_SITE_WARNING =
+		"This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers";
 
 	@ConfigSection(
 		name = "Export",
@@ -19,10 +23,10 @@ public interface OsrsToolsConfig extends Config
 	String exportSection = "export";
 
 	@ConfigItem(
-		keyName = "sendToSite",
+		keyName = SEND_TO_SITE_KEY,
 		name = "Send snapshots to osrstools.net",
-		description = "Allow sidebar Send buttons to POST your character name, skills, quest points, quest completion, and collection-log totals to osrstools.net.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+		description = "Allow sidebar Send buttons to POST your character name, skills, quests, collection log, diaries, and GE offers to osrstools.net.",
+		warning = SEND_TO_SITE_WARNING,
 		position = 0,
 		section = exportSection
 	)

@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.Data;
 
-/** Category totals + recent overview items for the site collection-log tool. */
+/** Category totals, recent overview items, and browsed obtained entries. */
 @Data
 public class CollectionLogData
 {
@@ -16,6 +16,10 @@ public class CollectionLogData
 	private Integer unsynced;
 	private Map<String, Category> categories = new LinkedHashMap<>();
 	private List<RecentItem> recent = new ArrayList<>();
+	/** Obtained items scraped while browsing Collection Log pages. */
+	private List<Item> items = new ArrayList<>();
+	private int pagesBrowsed;
+	private Map<String, Integer> pageCounts = new LinkedHashMap<>();
 
 	@Data
 	public static class Category
@@ -28,6 +32,17 @@ public class CollectionLogData
 	public static class RecentItem
 	{
 		private int itemId;
+		private String name;
 		private Integer dateVarp;
+	}
+
+	@Data
+	public static class Item
+	{
+		private int itemId;
+		private String name;
+		private int quantity;
+		private String page;
+		private String category;
 	}
 }

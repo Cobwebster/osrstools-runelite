@@ -2,14 +2,19 @@ package net.osrstools;
 
 import com.google.gson.Gson;
 import com.google.inject.Provides;
+import java.awt.Component;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.image.BufferedImage;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import javax.inject.Inject;
+import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
 import net.osrstools.data.AccountSnapshot;
+import net.osrstools.data.CollectionLogCache;
+import net.osrstools.data.GeOfferCache;
 import net.osrstools.data.GearDpsLink;
 import net.osrstools.data.SiteSnapshot;
 import net.osrstools.data.SnapshotCollector;
@@ -18,6 +23,7 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.GrandExchangeOfferChanged;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -36,8 +42,8 @@ import okhttp3.OkHttpClient;
 @Slf4j
 @PluginDescriptor(
 	name = "OSRSTools",
-	description = "Send quests, collection log, and worn gear to osrstools.net",
-	tags = {"osrstools", "export", "quest", "collection log", "clog", "gear", "diary", "hiscores"}
+	description = "Opt-in send of quests, collection log, diaries, GE offers, and gear to osrstools.net",
+	tags = {"osrstools", "export", "quest", "collection log", "clog", "gear", "diary", "ge", "grand exchange", "hiscores"}
 )
 public class OsrsToolsPlugin extends Plugin
 {
@@ -54,6 +60,7 @@ public class OsrsToolsPlugin extends Plugin
 	public static final String MAP_URL = SITE_ORIGIN + "/tools/osrs-map";
 	public static final String GEAR_DPS_URL = SITE_ORIGIN + "/tools/gear-dps-calculator";
 	public static final String COLLECTION_LOG_URL = SITE_ORIGIN + "/tools/collection-log";
+	public static final String GE_TRACKER_URL = SITE_ORIGIN + "/tools/ge-tracker";
 	public static final String SUGGEST_URL = SITE_ORIGIN + "/suggest";
 
 	@Inject
@@ -66,7 +73,16 @@ public class OsrsToolsPlugin extends Plugin
 	private OsrsToolsConfig config;
 
 	@Inject
+	private ConfigManager configManager;
+
+	@Inject
 	private SnapshotCollector collector;
+
+	@Inject
+	private CollectionLogCache collectionLogCache;
+
+	@Inject
+	private GeOfferCache geOfferCache;
 
 	@Inject
 	private ClientToolbar clientToolbar;
@@ -113,7 +129,9 @@ public class OsrsToolsPlugin extends Plugin
 		clientToolbar.addNavigation(navigationButton);
 		keyManager.registerKeyListener(copyHotkey);
 		loggedIn = client.getGameState() == GameState.LOGGED_IN && client.getLocalPlayer() != null;
-		refreshPanel("Log in, enable sending in settings, then use Send.");
+		refreshPanel(config.sendToSite()
+			? "Log in, then use Send."
+			: "Enable sending below, log in, then use Send.");
 	}
 
 	@Override
@@ -136,10 +154,19 @@ public class OsrsToolsPlugin extends Plugin
 		if (event.getGameState() == GameState.LOGGED_IN)
 		{
 			ticksUntilRefresh = 2;
+			clientThread.invoke(geOfferCache::syncFromClient);
 		}
-		else if (event.getGameState() == GameState.LOGIN_SCREEN || event.getGameState() == GameState.HOPPING)
+		else if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			loggedIn = false;
+			collectionLogCache.clear();
+			geOfferCache.clear();
+			refreshPanel("Waiting for login.");
+		}
+		else if (event.getGameState() == GameState.HOPPING)
+		{
+			loggedIn = false;
+			collectionLogCache.clear();
 			refreshPanel("Waiting for login.");
 		}
 	}
@@ -147,6 +174,9 @@ public class OsrsToolsPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
+		// Accumulate obtained items while the Collection Log UI is open.
+		collectionLogCache.scrapeIfOpen();
+
 		if (ticksUntilRefresh <= 0)
 		{
 			ticksUntilRefresh = 10;
@@ -157,16 +187,58 @@ public class OsrsToolsPlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onGrandExchangeOfferChanged(GrandExchangeOfferChanged event)
+	{
+		geOfferCache.onOfferChanged(event.getSlot(), event.getOffer());
+	}
+
+	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
 		if (!OsrsToolsConfig.GROUP.equals(event.getGroup()))
 		{
 			return;
 		}
-		if ("sendToSite".equals(event.getKey()))
+		if (OsrsToolsConfig.SEND_TO_SITE_KEY.equals(event.getKey()))
 		{
-			refreshPanel(lastStatus);
+			boolean enabled = config.sendToSite();
+			refreshPanel(enabled
+				? "Sending enabled. Use a Send button."
+				: "Sending disabled. Enable it below to POST to osrstools.net.");
 		}
+	}
+
+	/**
+	 * Same confirmation as the plugin settings checkbox, then flips {@code sendToSite} on.
+	 */
+	public void promptEnableSendToSite(Component parent)
+	{
+		if (config.sendToSite())
+		{
+			refreshPanel("Sending is already enabled.");
+			return;
+		}
+
+		SwingUtilities.invokeLater(() ->
+		{
+			int result = JOptionPane.showOptionDialog(
+				parent,
+				OsrsToolsConfig.SEND_TO_SITE_WARNING,
+				"Are you sure?",
+				JOptionPane.YES_NO_OPTION,
+				JOptionPane.WARNING_MESSAGE,
+				null,
+				new String[]{"Yes", "No"},
+				"No");
+			if (result != JOptionPane.YES_OPTION)
+			{
+				return;
+			}
+			configManager.setConfiguration(
+				OsrsToolsConfig.GROUP,
+				OsrsToolsConfig.SEND_TO_SITE_KEY,
+				true);
+		});
 	}
 
 	public void sendCompletedQuests()
@@ -180,11 +252,139 @@ public class OsrsToolsPlugin extends Plugin
 
 	public void sendCollectionLog()
 	{
+		clientThread.invoke(() ->
+		{
+			loggedIn = collector.canCollect();
+			String blocked = sender.blockReason(loggedIn);
+			if (blocked != null)
+			{
+				refreshPanel(blocked);
+				return;
+			}
+
+			if (!sender.tryBeginSend(loggedIn))
+			{
+				refreshPanel(sender.blockReason(loggedIn));
+				return;
+			}
+
+			SiteSnapshot snapshot = collector.collectCollectionLogForSite();
+			if (snapshot == null)
+			{
+				sender.cancelInFlightFlag();
+				refreshPanel("Log in first.");
+				return;
+			}
+
+			int itemCount = snapshot.getCollectionLog() != null
+				&& snapshot.getCollectionLog().getItems() != null
+				? snapshot.getCollectionLog().getItems().size()
+				: 0;
+			int pages = snapshot.getCollectionLog() != null
+				? snapshot.getCollectionLog().getPagesBrowsed()
+				: 0;
+			String sending = itemCount > 0
+				? "Sending collection log (" + itemCount + " items / " + pages + " pages)…"
+				: "Sending collection log (browse pages in-game for item names)…";
+
+			String json = gson.toJson(snapshot);
+			refreshPanel(collector.collectForPanel(), sending, true);
+			sender.post(json, new SnapshotSender.ResultHandler()
+			{
+				@Override
+				public void onSuccess(String code)
+				{
+					String url = COLLECTION_LOG_URL + "?code=" + urlEncode(code);
+					LinkBrowser.browse(url);
+					String ok = itemCount > 0
+						? "Sent " + itemCount + " items. Opened collection log with code " + code + "."
+						: "Sent totals only — browse clog pages, then Send again. Code " + code + ".";
+					clientThread.invoke(() -> refreshPanel(
+						collector.collectForPanel(),
+						ok,
+						false));
+				}
+
+				@Override
+				public void onFailure(String message)
+				{
+					clientThread.invoke(() -> refreshPanel(
+						collector.collectForPanel(),
+						message,
+						false));
+				}
+			});
+		});
+	}
+
+	public void sendDiaries()
+	{
 		sendSnapshotToSite(
-			() -> collector.collectCollectionLogForSite(),
-			COLLECTION_LOG_URL,
-			"Sent. Opened collection log with code ",
-			"Sending collection log…");
+			() -> collector.collectDiariesForSite(),
+			DIARIES_URL,
+			"Sent. Opened diary tracker with code ",
+			"Sending diaries…");
+	}
+
+	public void sendGe()
+	{
+		clientThread.invoke(() ->
+		{
+			loggedIn = collector.canCollect();
+			String blocked = sender.blockReason(loggedIn);
+			if (blocked != null)
+			{
+				refreshPanel(blocked);
+				return;
+			}
+
+			if (!sender.tryBeginSend(loggedIn))
+			{
+				refreshPanel(sender.blockReason(loggedIn));
+				return;
+			}
+
+			SiteSnapshot snapshot = collector.collectGeForSite();
+			if (snapshot == null)
+			{
+				sender.cancelInFlightFlag();
+				refreshPanel("Log in first.");
+				return;
+			}
+
+			int offers = snapshot.getGe() != null && snapshot.getGe().getOffers() != null
+				? snapshot.getGe().getOffers().size()
+				: 0;
+			int history = snapshot.getGe() != null && snapshot.getGe().getHistory() != null
+				? snapshot.getGe().getHistory().size()
+				: 0;
+			String sending = "Sending GE (" + offers + " open / " + history + " completed)…";
+
+			String json = gson.toJson(snapshot);
+			refreshPanel(collector.collectForPanel(), sending, true);
+			sender.post(json, new SnapshotSender.ResultHandler()
+			{
+				@Override
+				public void onSuccess(String code)
+				{
+					String url = GE_TRACKER_URL + "?tab=offers&code=" + urlEncode(code);
+					LinkBrowser.browse(url);
+					clientThread.invoke(() -> refreshPanel(
+						collector.collectForPanel(),
+						"Sent GE (" + offers + " open, " + history + " history). Code " + code + ".",
+						false));
+				}
+
+				@Override
+				public void onFailure(String message)
+				{
+					clientThread.invoke(() -> refreshPanel(
+						collector.collectForPanel(),
+						message,
+						false));
+				}
+			});
+		});
 	}
 
 	private void sendSnapshotToSite(
@@ -278,6 +478,22 @@ public class OsrsToolsPlugin extends Plugin
 			}
 			LinkBrowser.browse(url);
 			refreshPanel(snapshot, "Opened player lookup.", false);
+		});
+	}
+
+	/** Opens diary tracker with hiscores deep-link (no POST). Prefer Send diaries for completion. */
+	public void openDiaryTracker()
+	{
+		clientThread.invoke(() ->
+		{
+			AccountSnapshot snapshot = collector.collectForPanel();
+			String url = DIARIES_URL;
+			if (snapshot != null && snapshot.getPlayer() != null && snapshot.getPlayer().getName() != null)
+			{
+				url += "?player=" + Text.toJagexName(snapshot.getPlayer().getName()).replace(' ', '+');
+			}
+			LinkBrowser.browse(url);
+			refreshPanel(snapshot, "Opened diary tracker.", false);
 		});
 	}
 

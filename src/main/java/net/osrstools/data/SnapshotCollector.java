@@ -19,8 +19,9 @@ import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.gameval.VarbitID;
 import net.osrstools.data.CollectionLogData.Category;
-import net.osrstools.data.CollectionLogData.RecentItem; // recent overview rows
+import net.osrstools.data.CollectionLogData.RecentItem;
 
 @Slf4j
 @Singleton
@@ -28,12 +29,20 @@ public class SnapshotCollector
 {
 	private final Client client;
 	private final OsrsToolsConfig config;
+	private final CollectionLogCache collectionLogCache;
+	private final GeOfferCache geOfferCache;
 
 	@Inject
-	public SnapshotCollector(Client client, OsrsToolsConfig config)
+	public SnapshotCollector(
+		Client client,
+		OsrsToolsConfig config,
+		CollectionLogCache collectionLogCache,
+		GeOfferCache geOfferCache)
 	{
 		this.client = client;
 		this.config = config;
+		this.collectionLogCache = collectionLogCache;
+		this.geOfferCache = geOfferCache;
 	}
 
 	public boolean canCollect()
@@ -134,8 +143,136 @@ public class SnapshotCollector
 		return snapshot;
 	}
 
+	/**
+	 * Achievement diary tier completion + live skill levels for the diary tracker.
+	 * Most regions use {@code *_DIARY_*_COMPLETE} varbits; Karamja easy/med/hard use task counts.
+	 */
+	public SiteSnapshot collectDiariesForSite()
+	{
+		if (!canCollect())
+		{
+			return null;
+		}
+
+		SiteSnapshot snapshot = new SiteSnapshot();
+		snapshot.setKind("diaries");
+		snapshot.setCapturedAt(Instant.now().toString());
+		snapshot.setPlayer(sitePlayer());
+		snapshot.setQuests(null);
+		snapshot.setSkills(siteSkills());
+		snapshot.setDiaries(diaryCompletions());
+		return snapshot;
+	}
+
+	/**
+	 * Grand Exchange live slots + completions recorded while the plugin was running.
+	 */
+	public SiteSnapshot collectGeForSite()
+	{
+		if (!canCollect())
+		{
+			return null;
+		}
+
+		SiteSnapshot snapshot = new SiteSnapshot();
+		snapshot.setKind("ge");
+		snapshot.setCapturedAt(Instant.now().toString());
+		snapshot.setPlayer(sitePlayer());
+		snapshot.setQuests(null);
+		snapshot.setSkills(null);
+		snapshot.setGe(geOfferCache.snapshot());
+		return snapshot;
+	}
+
+	private Map<String, Map<String, Boolean>> diaryCompletions()
+	{
+		Map<String, Map<String, Boolean>> out = new LinkedHashMap<>();
+		out.put("ardougne", tiers(
+			VarbitID.ARDOUGNE_DIARY_EASY_COMPLETE,
+			VarbitID.ARDOUGNE_DIARY_MEDIUM_COMPLETE,
+			VarbitID.ARDOUGNE_DIARY_HARD_COMPLETE,
+			VarbitID.ARDOUGNE_DIARY_ELITE_COMPLETE));
+		out.put("desert", tiers(
+			VarbitID.DESERT_DIARY_EASY_COMPLETE,
+			VarbitID.DESERT_DIARY_MEDIUM_COMPLETE,
+			VarbitID.DESERT_DIARY_HARD_COMPLETE,
+			VarbitID.DESERT_DIARY_ELITE_COMPLETE));
+		out.put("falador", tiers(
+			VarbitID.FALADOR_DIARY_EASY_COMPLETE,
+			VarbitID.FALADOR_DIARY_MEDIUM_COMPLETE,
+			VarbitID.FALADOR_DIARY_HARD_COMPLETE,
+			VarbitID.FALADOR_DIARY_ELITE_COMPLETE));
+		out.put("fremennik", tiers(
+			VarbitID.FREMENNIK_DIARY_EASY_COMPLETE,
+			VarbitID.FREMENNIK_DIARY_MEDIUM_COMPLETE,
+			VarbitID.FREMENNIK_DIARY_HARD_COMPLETE,
+			VarbitID.FREMENNIK_DIARY_ELITE_COMPLETE));
+		out.put("kandarin", tiers(
+			VarbitID.KANDARIN_DIARY_EASY_COMPLETE,
+			VarbitID.KANDARIN_DIARY_MEDIUM_COMPLETE,
+			VarbitID.KANDARIN_DIARY_HARD_COMPLETE,
+			VarbitID.KANDARIN_DIARY_ELITE_COMPLETE));
+		out.put("karamja", karamjaTiers());
+		out.put("kourend", tiers(
+			VarbitID.KOUREND_DIARY_EASY_COMPLETE,
+			VarbitID.KOUREND_DIARY_MEDIUM_COMPLETE,
+			VarbitID.KOUREND_DIARY_HARD_COMPLETE,
+			VarbitID.KOUREND_DIARY_ELITE_COMPLETE));
+		out.put("lumbridge", tiers(
+			VarbitID.LUMBRIDGE_DIARY_EASY_COMPLETE,
+			VarbitID.LUMBRIDGE_DIARY_MEDIUM_COMPLETE,
+			VarbitID.LUMBRIDGE_DIARY_HARD_COMPLETE,
+			VarbitID.LUMBRIDGE_DIARY_ELITE_COMPLETE));
+		out.put("morytania", tiers(
+			VarbitID.MORYTANIA_DIARY_EASY_COMPLETE,
+			VarbitID.MORYTANIA_DIARY_MEDIUM_COMPLETE,
+			VarbitID.MORYTANIA_DIARY_HARD_COMPLETE,
+			VarbitID.MORYTANIA_DIARY_ELITE_COMPLETE));
+		out.put("varrock", tiers(
+			VarbitID.VARROCK_DIARY_EASY_COMPLETE,
+			VarbitID.VARROCK_DIARY_MEDIUM_COMPLETE,
+			VarbitID.VARROCK_DIARY_HARD_COMPLETE,
+			VarbitID.VARROCK_DIARY_ELITE_COMPLETE));
+		out.put("western", tiers(
+			VarbitID.WESTERN_DIARY_EASY_COMPLETE,
+			VarbitID.WESTERN_DIARY_MEDIUM_COMPLETE,
+			VarbitID.WESTERN_DIARY_HARD_COMPLETE,
+			VarbitID.WESTERN_DIARY_ELITE_COMPLETE));
+		out.put("wilderness", tiers(
+			VarbitID.WILDERNESS_DIARY_EASY_COMPLETE,
+			VarbitID.WILDERNESS_DIARY_MEDIUM_COMPLETE,
+			VarbitID.WILDERNESS_DIARY_HARD_COMPLETE,
+			VarbitID.WILDERNESS_DIARY_ELITE_COMPLETE));
+		return out;
+	}
+
+	private Map<String, Boolean> tiers(int easy, int medium, int hard, int elite)
+	{
+		Map<String, Boolean> map = new LinkedHashMap<>();
+		map.put("easy", client.getVarbitValue(easy) > 0);
+		map.put("medium", client.getVarbitValue(medium) > 0);
+		map.put("hard", client.getVarbitValue(hard) > 0);
+		map.put("elite", client.getVarbitValue(elite) > 0);
+		return map;
+	}
+
+	/** Karamja lacks easy/med/hard COMPLETE varbits — use task counts (wiki totals). */
+	private Map<String, Boolean> karamjaTiers()
+	{
+		Map<String, Boolean> map = new LinkedHashMap<>();
+		map.put("easy", client.getVarbitValue(VarbitID.KARAMJA_EASY_COUNT) >= 10);
+		map.put("medium", client.getVarbitValue(VarbitID.KARAMJA_MED_COUNT) >= 19);
+		map.put("hard", client.getVarbitValue(VarbitID.KARAMJA_HARD_COUNT) >= 10);
+		map.put("elite", client.getVarbitValue(VarbitID.KARAMJA_DIARY_ELITE_COMPLETE) > 0
+			|| client.getVarbitValue(VarbitID.KARAMJA_ELITE_COUNT) >= 5);
+		return map;
+	}
+
 	private CollectionLogData collectionLogData()
 	{
+		// One last scrape in case the log is open right as they click Send.
+		collectionLogCache.scrapeIfOpen();
+
 		CollectionLogData log = new CollectionLogData();
 		log.setUnique(client.getVarpValue(VarPlayerID.COLLECTION_COUNT));
 		log.setUniqueMax(client.getVarpValue(VarPlayerID.COLLECTION_COUNT_MAX));
@@ -196,6 +333,7 @@ public class SnapshotCollector
 			}
 			RecentItem recent = new RecentItem();
 			recent.setItemId(itemId);
+			recent.setName(itemName(itemId));
 			int date = client.getVarpValue(dateVarps[i]);
 			if (date > 0)
 			{
@@ -204,7 +342,25 @@ public class SnapshotCollector
 			log.getRecent().add(recent);
 		}
 
+		for (CollectionLogCache.ObtainedItem row : collectionLogCache.snapshotItems())
+		{
+			CollectionLogData.Item item = new CollectionLogData.Item();
+			item.setItemId(row.getItemId());
+			item.setName(row.getName());
+			item.setQuantity(row.getQuantity());
+			item.setPage(row.getPage());
+			item.setCategory(row.getCategory());
+			log.getItems().add(item);
+		}
+		log.setPagesBrowsed(collectionLogCache.pagesSeen());
+		log.setPageCounts(collectionLogCache.pageCounts());
+
 		return log;
+	}
+
+	private String itemName(int itemId)
+	{
+		return collectionLogCache.resolveName(itemId);
 	}
 
 	private Category category(int obtainedVarp, int totalVarp)

@@ -6,20 +6,24 @@ import lombok.Data;
 
 /**
  * POST body for osrstools.net. Quest sends fill {@code quests}/{@code skills};
- * collection-log sends fill {@code collectionLog} (quests may be omitted/empty).
+ * collection-log fills {@code collectionLog}; diaries fill {@code diaries}; GE fills {@code ge}.
  */
 @Data
 public class SiteSnapshot
 {
 	private int schema = AccountSnapshot.SCHEMA;
 	private String source = AccountSnapshot.SOURCE;
-	/** Optional discriminator: {@code quests} (default) or {@code collection-log}. */
+	/** Optional discriminator: {@code quests}, {@code collection-log}, {@code diaries}, {@code ge}. */
 	private String kind;
 	private String capturedAt;
 	private Player player;
 	private Map<String, Skill> skills = new LinkedHashMap<>();
 	private Map<String, String> quests = new LinkedHashMap<>();
 	private CollectionLogData collectionLog;
+	/** Region id → tier → completed. */
+	private Map<String, Map<String, Boolean>> diaries;
+	/** Live GE offers + session completion history. */
+	private GeData ge;
 
 	@Data
 	public static class Player

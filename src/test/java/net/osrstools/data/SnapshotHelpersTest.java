@@ -91,6 +91,31 @@ public class SnapshotHelpersTest
 	}
 
 	@Test
+	public void diarySnapshotJsonKeepsRegions()
+	{
+		SiteSnapshot snapshot = new SiteSnapshot();
+		snapshot.setKind("diaries");
+		SiteSnapshot.Player player = new SiteSnapshot.Player();
+		player.setName("Test Player");
+		player.setAccountType("NORMAL");
+		snapshot.setPlayer(player);
+		java.util.Map<String, Boolean> ardougne = new java.util.LinkedHashMap<>();
+		ardougne.put("easy", true);
+		ardougne.put("medium", true);
+		ardougne.put("hard", false);
+		ardougne.put("elite", false);
+		java.util.Map<String, java.util.Map<String, Boolean>> diaries = new java.util.LinkedHashMap<>();
+		diaries.put("ardougne", ardougne);
+		snapshot.setDiaries(diaries);
+		snapshot.setQuests(null);
+
+		JsonObject json = gson.toJsonTree(snapshot).getAsJsonObject();
+		assertEquals("diaries", json.get("kind").getAsString());
+		assertTrue(json.getAsJsonObject("diaries").getAsJsonObject("ardougne").get("easy").getAsBoolean());
+		assertFalse(json.getAsJsonObject("diaries").getAsJsonObject("ardougne").get("hard").getAsBoolean());
+	}
+
+	@Test
 	public void clipboardSnapshotRoundTripKeepsSchema()
 	{
 		AccountSnapshot snapshot = new AccountSnapshot();
